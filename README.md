@@ -56,6 +56,20 @@ computer automation, with every engine behind a swappable interface and a
 
 ## Demo
 
+### Video (54 s, real voice session)
+
+[![JARVIS demo: click to play the video](docs/media/demo-still.png)](docs/media/jarvis-demo.mp4)
+
+*Click the picture to play [the video](docs/media/jarvis-demo.mp4).* JARVIS runs hidden in the background
+and the conversation scrolls in the `watch_jarvis` log window. It shows:
+
+- **Wake word and follow-ups:** "Hey Jarvis" wakes it, and follow-up questions need no wake word.
+- **Memory:** asked the capital of India a second time, it replies *"As I mentioned just a moment ago…"*.
+  Asked "What's my name?", it answers from saved memory and asks *"Did you test my memory, sir?"*
+- **Writing help:** it drafts a short LinkedIn post on request.
+
+### Sample transcript
+
 A real session on a Windows 11 laptop (CPU only, free Gemini model):
 
 ```text
@@ -82,7 +96,6 @@ Measured on the same laptop:
 | First words from Gemini (streaming) | ~0.9 s |
 | Question → first spoken word | ~3.3 s |
 
-<!-- Tip: add a 60–90 s screen recording here (docs/images/demo.gif or a YouTube link). -->
 
 ## Architecture
 
@@ -249,4 +262,4 @@ download is needed.
 | 2. Natural conversation | wake word, VAD, follow-ups, streamed speech, barge-in, spoken confirmations, always-on mode | ✅ done |
 | 3. Richer actions | web search for Gemini, reminders and alarms, file management in a sandbox folder, calendar and email, confirmation flow over the API | next |
 | 4. Smarter memory | embeddings and vector search over memory and PDFs, automatic fact extraction, conversation summaries | planned |
-| 5. Polish | tray icon and hotkey, settings screen, Silero VAD for noisy rooms, installer, CI on GitHub Actions, demo video | planned |
+| 5. Polish | tray icon and hotkey, settings screen, Silero VAD for noisy rooms, installer, CI on GitHub Actions, high-resolution demo video | planned |
