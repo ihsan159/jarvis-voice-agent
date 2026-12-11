@@ -126,7 +126,6 @@ class GeminiProvider(LLMProvider):
         config = self.build_config(system, tools)
         parts: list[Any] = []
         finish = None
-        emitted = False
         try:
             for chunk in self.client.models.generate_content_stream(
                 model=self.model, contents=messages, config=config
@@ -140,16 +139,19 @@ class GeminiProvider(LLMProvider):
                     parts.append(part)
                     if (getattr(part, "text", None) and not getattr(part, "thought", False)
                             and not getattr(part, "function_call", None)):
-                        emitted = True
                         on_text(part.text)
         except Exception as exc:
             code = getattr(exc, "code", None)
-            if emitted or (code not in RETRYABLE and code not in SKIP_MODEL):
+            if code not in RETRYABLE and code not in SKIP_MODEL:
                 raise
-            log.warning("Gemini stream failed (%s); retrying without streaming", code)
+            spoken = "".join(
+                p.text for p in parts
+                if getattr(p, "text", None) and not getattr(p, "thought", False)
+            )
+            log.warning("Gemini stream failed (%s) after %d chars; retrying", code, len(spoken))
             resp = self.generate(system, messages, tools)
             if resp.text and resp.stop_reason != "refusal":
-                on_text(resp.text)
+                on_text(_unspoken_part(resp.text, spoken))
             return resp
         merged = self.types.Content(role="model", parts=_merge_text_parts(parts, self.types))
         from types import SimpleNamespace
@@ -210,3 +212,13 @@ def _merge_text_parts(parts: list[Any], types: Any) -> list[Any]:
         else:
             merged.append(part)
     return merged
+
+
+def _unspoken_part(full: str, spoken: str) -> str:
+    """After a retry, speak only what wasn't said yet. If the new answer starts
+    differently, start a fresh sentence with the whole of it."""
+    if not spoken.strip():
+        return full
+    if full.startswith(spoken):
+        return full[len(spoken):]
+    return " ... " + full

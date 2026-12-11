@@ -161,3 +161,26 @@ def test_stream_busy_falls_back_to_generate():
     seen = []
     assert p.generate_stream("s", [], [], seen.append).text == "ok"
     assert seen == ["ok"]
+
+
+class MidStreamFail(StreamModels):
+    def generate_content_stream(self, model, contents, config):
+        yield resp(types.Part.from_text(text="Paris is the "))
+        raise Busy(503)
+
+
+def test_stream_failure_midway_retries_and_speaks_only_the_rest():
+    full = resp(types.Part.from_text(text="Paris is the capital of France."))
+    p = GeminiProvider(model="m", retry_delay=0, client=NS(models=MidStreamFail([], fallback=full)))
+    seen = []
+    out = p.generate_stream("s", [], [], seen.append)
+    assert out.text == "Paris is the capital of France."
+    assert "".join(seen) == "Paris is the capital of France."
+
+
+def test_unspoken_part_when_retry_differs():
+    from jarvis.providers.llm_gemini import _unspoken_part
+
+    assert _unspoken_part("Hello there.", "") == "Hello there."
+    assert _unspoken_part("Hello there.", "Hello ") == "there."
+    assert _unspoken_part("Hi. Different.", "Hello ").endswith("Hi. Different.")
