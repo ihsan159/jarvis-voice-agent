@@ -202,7 +202,7 @@ def test_keyword_wake_alone_asks_yes_then_listens():
 
 
 def test_frame_wake_word_then_command():
-    s, tts, _ = session(["what time is it"], silence(90) + UTTER, wake=OnceWake(after=2))
+    s, tts, _ = session(["what time is it"], silence(90) + silence(900) + UTTER, wake=OnceWake(after=2))
     assert s.next_command() == "what time is it"
     assert "Yes?" in tts.texts
 
@@ -262,3 +262,11 @@ def test_barge_in_stops_speaking():
     s.respond("tell me a story")
     assert sp.interrupted
     assert len(tts.texts) < 4
+
+
+def test_frame_wake_word_and_command_in_one_breath():
+    # "Hey Jarvis, what is the capital of France?" with no pause after the wake word
+    s, tts, _ = session(["Jarvis, what is the capital of France?"], silence(60) + speech(900) + silence(900),
+                        wake=OnceWake(after=2))
+    assert s.next_command() == "what is the capital of France"
+    assert "Yes?" not in tts.texts

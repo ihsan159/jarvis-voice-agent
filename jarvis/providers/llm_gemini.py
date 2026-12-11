@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any
+from typing import Any, Callable
 
 from jarvis.providers.base import LLMProvider, LLMResponse, ToolCall, ToolResult, ToolSpec
 
@@ -114,6 +114,50 @@ class GeminiProvider(LLMProvider):
             "Gemini is busy or unavailable right now. Please try again in a minute."
         ) from last_exc
 
+    def generate_stream(
+        self,
+        system: str,
+        messages: list[Any],
+        tools: list[ToolSpec],
+        on_text: Callable[[str], None],
+    ) -> LLMResponse:
+        """Stream text as Gemini writes it. If the main model is busy before any text
+        arrives, fall back to generate() (retries + backup models)."""
+        config = self.build_config(system, tools)
+        parts: list[Any] = []
+        finish = None
+        emitted = False
+        try:
+            for chunk in self.client.models.generate_content_stream(
+                model=self.model, contents=messages, config=config
+            ):
+                cands = getattr(chunk, "candidates", None) or []
+                if not cands:
+                    continue
+                finish = getattr(cands[0], "finish_reason", None) or finish
+                content = cands[0].content
+                for part in (content.parts if content and content.parts else []):
+                    parts.append(part)
+                    if (getattr(part, "text", None) and not getattr(part, "thought", False)
+                            and not getattr(part, "function_call", None)):
+                        emitted = True
+                        on_text(part.text)
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            if emitted or (code not in RETRYABLE and code not in SKIP_MODEL):
+                raise
+            log.warning("Gemini stream failed (%s); retrying without streaming", code)
+            resp = self.generate(system, messages, tools)
+            if resp.text and resp.stop_reason != "refusal":
+                on_text(resp.text)
+            return resp
+        merged = self.types.Content(role="model", parts=_merge_text_parts(parts, self.types))
+        from types import SimpleNamespace
+
+        return self.parse_response(
+            SimpleNamespace(candidates=[SimpleNamespace(content=merged, finish_reason=finish)])
+        )
+
     def parse_response(self, resp: Any) -> LLMResponse:
         candidates = getattr(resp, "candidates", None) or []
         if not candidates or candidates[0].content is None or not candidates[0].content.parts:
@@ -140,3 +184,29 @@ class GeminiProvider(LLMProvider):
         # The model's Content (including thought signatures) goes back unchanged.
         return LLMResponse(text="".join(texts).strip(), tool_calls=calls, stop_reason=stop,
                            native_message=content)
+
+
+def _merge_text_parts(parts: list[Any], types: Any) -> list[Any]:
+    """Join consecutive plain-text chunks into one part. Parts that carry a thought
+    signature, a function call or a thought are kept exactly as received."""
+    merged: list[Any] = []
+    for part in parts:
+        plain = (
+            getattr(part, "text", None) is not None
+            and not getattr(part, "thought", False)
+            and not getattr(part, "function_call", None)
+            and not getattr(part, "thought_signature", None)
+        )
+        prev = merged[-1] if merged else None
+        prev_plain = (
+            prev is not None
+            and getattr(prev, "text", None) is not None
+            and not getattr(prev, "thought", False)
+            and not getattr(prev, "function_call", None)
+            and not getattr(prev, "thought_signature", None)
+        )
+        if plain and prev_plain:
+            merged[-1] = types.Part.from_text(text=prev.text + part.text)
+        else:
+            merged.append(part)
+    return merged

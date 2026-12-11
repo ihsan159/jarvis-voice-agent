@@ -37,6 +37,7 @@ class VoiceOptions:
     max_utterance_s: int = 15
     followup_s: float = 6.0
     command_timeout_s: float = 6.0
+    continuation_ms: int = 600  # speech this soon after the wake word is the command
     barge_in: bool = False
     barge_in_min_rms: float = 0.06
     barge_in_ms: int = 300
@@ -129,6 +130,28 @@ class VoiceSession:
         self._wait_speaking()
         return self.transcribe(self.listen_utterance(self.opt.command_timeout_s))
 
+    def _command_after_wake(self) -> str:
+        """Handle "Hey Jarvis, what time is it?" said in one breath: if speech carries
+        on right after the wake word, that is the command. Otherwise say "Yes?"."""
+        self.segmenter.reset()
+        window = max(1, self.opt.continuation_ms // self.opt.frame_ms)
+        seen = 0
+        while self.running and (seen < window or self.segmenter.active):
+            frame = self.mic.read(timeout=0.5)
+            if frame is None:
+                seen += 1
+                continue
+            seen += 1
+            audio = self.segmenter.feed(frame)
+            if audio is not None:
+                text = self.transcribe(audio)
+                command = strip_wake_word(text, self.opt.wake_word)
+                command = text if command is None else command
+                if command:
+                    return command
+                break
+        return self._ack_and_listen()
+
     def next_command(self) -> str:
         mode = self.opt.mode
         if mode == "ptt":
@@ -147,7 +170,7 @@ class VoiceSession:
             if not self.wait_for_wake():
                 return ""
             self.out("[wake word]")
-            return self._ack_and_listen()
+            return self._command_after_wake()
         # keyword fallback: transcribe each utterance and look for the wake word
         heard = self.transcribe(self.listen_utterance())
         command = strip_wake_word(heard, self.opt.wake_word) if heard else None

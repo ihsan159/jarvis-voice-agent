@@ -125,3 +125,39 @@ def test_all_busy_gives_friendly_error_and_other_errors_raise():
     p, _ = flaky({"main": [400]}, ["backup"])
     with pytest.raises(Busy):
         p.generate("s", [], [])
+
+
+class StreamModels(FakeModels):
+    def __init__(self, chunks, fallback=None, error=None):
+        super().__init__([fallback] if fallback else [])
+        self.chunks, self.error = chunks, error
+
+    def generate_content_stream(self, model, contents, config):
+        if self.error:
+            raise self.error
+        yield from self.chunks
+
+
+def test_stream_emits_text_and_merges_parts():
+    chunks = [resp(types.Part.from_text(text="Good ")), resp(types.Part.from_text(text="evening, sir."))]
+    p = GeminiProvider(model="m", client=NS(models=StreamModels(chunks)))
+    seen = []
+    out = p.generate_stream("s", [], [], seen.append)
+    assert seen == ["Good ", "evening, sir."]
+    assert out.text == "Good evening, sir."
+    assert len(out.native_message.parts) == 1
+
+
+def test_stream_keeps_function_calls():
+    fc = types.Part(function_call=types.FunctionCall(name="get_datetime", args={}))
+    p = GeminiProvider(model="m", client=NS(models=StreamModels([resp(fc)])))
+    out = p.generate_stream("s", [], [SPEC], lambda t: None)
+    assert out.stop_reason == "tool_use" and out.tool_calls[0].name == "get_datetime"
+
+
+def test_stream_busy_falls_back_to_generate():
+    p = GeminiProvider(model="m", retry_delay=0,
+                       client=NS(models=StreamModels([], fallback=resp(types.Part.from_text(text="ok")), error=Busy(503))))
+    seen = []
+    assert p.generate_stream("s", [], [], seen.append).text == "ok"
+    assert seen == ["ok"]
