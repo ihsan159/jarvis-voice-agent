@@ -270,3 +270,53 @@ def test_frame_wake_word_and_command_in_one_breath():
                         wake=OnceWake(after=2))
     assert s.next_command() == "what is the capital of France"
     assert "Yes?" not in tts.texts
+
+
+# ---------------------------------------------------------------- spoken confirmation
+def test_parse_yes_no():
+    from jarvis.voice.session import parse_yes_no
+
+    assert parse_yes_no("Yes, please.") is True
+    assert parse_yes_no("yeah go ahead") is True
+    assert parse_yes_no("No.") is False
+    assert parse_yes_no("don't do that") is False
+    assert parse_yes_no("yes... no wait") is False  # hesitation never counts as permission
+    assert parse_yes_no("what's the weather") is None
+    assert parse_yes_no("") is None
+
+
+def test_voice_confirm_yes_runs_tool():
+    from jarvis.tools.base import Tool, schema
+    from tests.conftest import tool_call
+
+    launched = []
+    tools = ToolRegistry([Tool("open_application", "open", schema({"name": {"type": "string"}}),
+                               lambda name: launched.append(name) or "Launched.",
+                               requires_confirmation=True, describe=lambda a: f"launch {a['name']}")])
+    tts = RecTTS()
+    sp = SentenceSpeaker(tts, play=lambda a: None, min_chars=1)
+    agent = Agent(FakeLLM([tool_call("open_application", {"name": "notepad"}), reply("Notepad is open.")]), tools)
+    s = VoiceSession(agent, ScriptSTT(["Yes please."]), sp, mic=FakeMic(UTTER),
+                     options=VoiceOptions(mode="wake", silence_ms=300), output=lambda *_: None)
+    s.mic.session = s
+    agent.confirm = s.voice_confirm
+    s.respond("open notepad")
+    sp.wait(1)
+    assert launched == ["notepad"]
+    assert any("Shall I launch notepad" in t for t in tts.texts)
+    assert tts.texts[-1] == "Notepad is open."
+
+
+def test_voice_confirm_no_and_unclear():
+    tts = RecTTS()
+    sp = SentenceSpeaker(tts, play=lambda a: None, min_chars=1)
+    s = VoiceSession(Agent(FakeLLM(), ToolRegistry()), ScriptSTT(["No thanks."]), sp, mic=FakeMic(UTTER),
+                     options=VoiceOptions(mode="vad", silence_ms=300), output=lambda *_: None)
+    s.mic.session = s
+    assert s.voice_confirm("launch notepad") is False
+
+    s.stt = ScriptSTT(["banana", "hmm"])
+    s.mic = FakeMic(UTTER + UTTER, s)
+    s.running = True
+    assert s.voice_confirm("launch notepad") is False
+    assert any("yes or a no" in t for t in tts.texts)

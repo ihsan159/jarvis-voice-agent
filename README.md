@@ -72,7 +72,7 @@ lands (phase 3); use the CLI for those.
 - "Remember that I prefer answers in metric units."
 - "What's the latest news about the James Webb telescope?"
 - "Summarise chapter two of thesis.pdf." (put PDFs in `data/docs/`)
-- "Open notepad." → JARVIS asks you to confirm first.
+- "Open notepad." → JARVIS asks "Shall I launch notepad?" and you answer yes or no out loud.
 
 ## Configuration
 

@@ -131,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
             return record_push_to_talk(settings.sample_rate)
 
         session = VoiceSession(agent, stt, speaker, mic=None, options=options, record_ptt=record)
+        agent.confirm = session.voice_confirm  # answer "yes" / "no" out loud
         _run(session)
         return 0
 
@@ -143,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         wake = create_wake_detector(settings.wake_engine, settings.oww_model, settings.wake_threshold)
     with MicStream(settings.sample_rate, options.frame_ms) as mic:
         session = VoiceSession(agent, stt, speaker, mic=mic, options=options, wake_detector=wake)
+        agent.confirm = session.voice_confirm  # answer "yes" / "no" out loud
         _run(session)
     return 0
 

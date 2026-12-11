@@ -9,6 +9,7 @@ Modes:
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -21,6 +22,23 @@ from jarvis.audio.vad import EnergyVAD, UtteranceSegmenter
 from jarvis.providers.base import STTProvider
 from jarvis.voice.speaker import SentenceSpeaker
 from jarvis.voice.wake import FrameWakeDetector, strip_wake_word
+
+_NO = re.compile(r"\b(no|nope|nah|don'?t|do not|cancel|stop|negative|never|not now|wait)\b", re.I)
+_YES = re.compile(
+    r"\b(yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|please do|confirm(ed)?|affirmative|of course|correct|absolutely)\b",
+    re.I,
+)
+
+
+def parse_yes_no(text: str) -> bool | None:
+    """True for a clear yes, False for a clear no, None if unclear. "No" wins ties,
+    so anything hesitant is never taken as permission."""
+    if _NO.search(text or ""):
+        return False
+    if _YES.search(text or ""):
+        return True
+    return None
+
 
 EXIT_PHRASES = {"exit", "quit", "goodbye", "goodbye jarvis", "stop listening", "go to sleep"}
 
@@ -72,6 +90,7 @@ class VoiceSession:
         )
         self.in_followup = False
         self.running = True
+        self._confirming = threading.Event()
 
     # ------------------------------------------------------------ main loop
     def run(self, greeting: str | None = "Good day. JARVIS at your service.") -> None:
@@ -210,6 +229,38 @@ class VoiceSession:
         if self.opt.mode == "wake":
             self.in_followup = True
 
+    def voice_confirm(self, summary: str) -> bool:
+        """Ask out loud before a computer action and take a spoken yes / no.
+        Unclear or no answer counts as no."""
+        self._confirming.set()
+        try:
+            self.speaker.flush()
+            self._wait_speaking()
+            question = f"Shall I {summary}? Please say yes or no."
+            for attempt in range(2):
+                self.out(f"[confirm] {question}")
+                self.speaker.begin_reply()
+                self.speaker.say(question)
+                self._wait_speaking()
+                if self.opt.mode == "ptt":
+                    answer = self.transcribe(self.record_ptt())
+                else:
+                    answer = self.transcribe(self.listen_utterance(self.opt.command_timeout_s + 2))
+                self.out(f"you> {answer or '(no answer)'}")
+                decision = parse_yes_no(answer)
+                if decision is not None:
+                    self.speaker.begin_reply()
+                    self.speaker.say("Very well." if decision else "Understood, I won't.")
+                    self._wait_speaking()
+                    return decision
+                question = "Sorry, was that a yes or a no?"
+            self.speaker.say("I'll take that as a no.")
+            self._wait_speaking()
+            return False
+        finally:
+            self.speaker.begin_reply()
+            self._confirming.clear()
+
     def _wait_speaking(self) -> None:
         self.speaker.wait()
         if self.mic is not None:
@@ -218,6 +269,10 @@ class VoiceSession:
     def _barge_in_monitor(self, stop: threading.Event) -> None:
         loud_ms = 0
         while not stop.is_set():
+            if self._confirming.is_set():  # the confirmation question owns the mic
+                time.sleep(0.05)
+                loud_ms = 0
+                continue
             frame = self.mic.read(timeout=0.2)
             if frame is None:
                 continue
