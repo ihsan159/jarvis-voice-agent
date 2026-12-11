@@ -1,0 +1,16 @@
+[project]
+name = "jarvis"
+version = "0.1.0"
+description = "JARVIS - a modular personal AI voice agent (Faster-Whisper + Claude + Piper)"
+requires-python = ">=3.10"
+readme = "README.md"
+
+[project.scripts]
+jarvis = "jarvis.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["jarvis*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
