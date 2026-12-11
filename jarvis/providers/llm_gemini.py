@@ -40,11 +40,16 @@ class GeminiProvider(LLMProvider):
         return self.types.Content(role="model", parts=[self.types.Part.from_text(text=text or "...")])
 
     def tool_results_message(self, results: list[ToolResult]):
+        # Build FunctionResponse directly: older google-genai releases don't accept
+        # `id` in Part.from_function_response().
+        t = self.types
         parts = [
-            self.types.Part.from_function_response(
-                name=self._call_names.get(r.tool_call_id, "unknown"),
-                id=r.tool_call_id,
-                response={"error": r.content} if r.is_error else {"result": r.content},
+            t.Part(
+                function_response=t.FunctionResponse(
+                    id=r.tool_call_id,
+                    name=self._call_names.get(r.tool_call_id, "unknown"),
+                    response={"error": r.content} if r.is_error else {"result": r.content},
+                )
             )
             for r in results
         ]
