@@ -80,3 +80,48 @@ def test_registry_selects_gemini(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     llm = registry.create_llm(Settings(llm_provider="gemini", gemini_model="gemini-x"))
     assert isinstance(llm, GeminiProvider) and llm.model == "gemini-x"
+
+
+class Busy(Exception):
+    def __init__(self, code):
+        super().__init__(f"{code} UNAVAILABLE")
+        self.code = code
+
+
+class FlakyModels:
+    def __init__(self, fail_codes_by_model, ok):
+        self.fail, self.ok, self.models_tried = fail_codes_by_model, ok, []
+
+    def generate_content(self, model, contents, config):
+        self.models_tried.append(model)
+        codes = self.fail.get(model, [])
+        if codes:
+            raise Busy(codes.pop(0))
+        return self.ok
+
+
+def flaky(fail, fallbacks):
+    models = FlakyModels(fail, resp(types.Part.from_text(text="ok")))
+    p = GeminiProvider(model="main", client=NS(models=models), fallback_models=fallbacks, retry_delay=0)
+    return p, models
+
+
+def test_retries_then_succeeds():
+    p, m = flaky({"main": [503]}, [])
+    assert p.generate("s", [], []).text == "ok"
+    assert m.models_tried == ["main", "main"]
+
+
+def test_falls_back_to_backup_model():
+    p, m = flaky({"main": [503, 503, 503], "gone": [404]}, ["gone", "backup"])
+    assert p.generate("s", [], []).text == "ok"
+    assert m.models_tried == ["main"] * 3 + ["gone", "backup"]
+
+
+def test_all_busy_gives_friendly_error_and_other_errors_raise():
+    p, _ = flaky({"main": [503] * 3}, [])
+    with pytest.raises(RuntimeError, match="busy"):
+        p.generate("s", [], [])
+    p, _ = flaky({"main": [400]}, ["backup"])
+    with pytest.raises(Busy):
+        p.generate("s", [], [])

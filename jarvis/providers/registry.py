@@ -24,7 +24,11 @@ def _claude(s: Settings) -> LLMProvider:
 def _gemini(s: Settings) -> LLMProvider:
     from jarvis.providers.llm_gemini import GeminiProvider
 
-    return GeminiProvider(model=s.gemini_model, max_tokens=s.llm_max_tokens)
+    return GeminiProvider(
+        model=s.gemini_model,
+        max_tokens=s.llm_max_tokens,
+        fallback_models=s.gemini_fallback_models,
+    )
 
 
 def _faster_whisper(s: Settings) -> STTProvider:

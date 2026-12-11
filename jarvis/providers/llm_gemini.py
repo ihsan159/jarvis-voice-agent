@@ -3,11 +3,17 @@ Useful as a free-tier alternative brain: get a key at https://aistudio.google.co
 
 from __future__ import annotations
 
+import logging
+import time
 from typing import Any
 
 from jarvis.providers.base import LLMProvider, LLMResponse, ToolCall, ToolResult, ToolSpec
 
 BLOCKED_TEXT = "I'm sorry, but I can't help with that one."
+RETRYABLE = {429, 500, 502, 503, 504}  # busy / rate limited / temporarily unavailable
+SKIP_MODEL = {404}  # model name not available for this key or region
+
+log = logging.getLogger(__name__)
 
 
 class GeminiProvider(LLMProvider):
@@ -17,6 +23,9 @@ class GeminiProvider(LLMProvider):
         api_key: str | None = None,
         max_tokens: int = 4096,
         client: Any | None = None,
+        fallback_models: list[str] | None = None,
+        retries: int = 2,
+        retry_delay: float = 1.5,
     ) -> None:
         from google.genai import types
 
@@ -29,6 +38,9 @@ class GeminiProvider(LLMProvider):
         self.client = client
         self.model = model
         self.max_tokens = max_tokens
+        self.fallback_models = [m for m in (fallback_models or []) if m and m != model]
+        self.retries = retries
+        self.retry_delay = retry_delay
         self._call_names: dict[str, str] = {}  # Gemini function responses need the tool name
         self._counter = 0
 
@@ -78,10 +90,29 @@ class GeminiProvider(LLMProvider):
         return t.GenerateContentConfig(**kwargs)
 
     def generate(self, system: str, messages: list[Any], tools: list[ToolSpec]) -> LLMResponse:
-        resp = self.client.models.generate_content(
-            model=self.model, contents=messages, config=self.build_config(system, tools)
-        )
-        return self.parse_response(resp)
+        config = self.build_config(system, tools)
+        last_exc: Exception | None = None
+        # Free-tier models are often busy ("503 UNAVAILABLE"): retry, then try backup models.
+        for model in [self.model, *self.fallback_models]:
+            for attempt in range(self.retries + 1):
+                try:
+                    resp = self.client.models.generate_content(
+                        model=model, contents=messages, config=config
+                    )
+                    return self.parse_response(resp)
+                except Exception as exc:
+                    code = getattr(exc, "code", None)
+                    if code not in RETRYABLE and code not in SKIP_MODEL:
+                        raise
+                    last_exc = exc
+                    log.warning("Gemini %s failed (%s), attempt %d", model, code, attempt + 1)
+                    if code in SKIP_MODEL:
+                        break
+                    if attempt < self.retries:
+                        time.sleep(self.retry_delay * (attempt + 1))
+        raise RuntimeError(
+            "Gemini is busy or unavailable right now. Please try again in a minute."
+        ) from last_exc
 
     def parse_response(self, resp: Any) -> LLMResponse:
         candidates = getattr(resp, "candidates", None) or []

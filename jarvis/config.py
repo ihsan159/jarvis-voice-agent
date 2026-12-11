@@ -44,6 +44,9 @@ class Settings:
     llm_fallbacks: bool = True
     web_search: bool = True
     gemini_model: str = "gemini-flash-latest"
+    gemini_fallback_models: list[str] = field(
+        default_factory=lambda: ["gemini-flash-lite-latest", "gemini-2.5-flash"]
+    )
     # STT
     stt_provider: str = "faster_whisper"
     whisper_model: str = "base.en"
@@ -73,6 +76,13 @@ class Settings:
             llm_fallbacks=_bool(e("JARVIS_LLM_FALLBACKS"), True),
             web_search=_bool(e("JARVIS_WEB_SEARCH"), True),
             gemini_model=e("JARVIS_GEMINI_MODEL", "gemini-flash-latest"),
+            gemini_fallback_models=[
+                m.strip()
+                for m in e(
+                    "JARVIS_GEMINI_FALLBACK_MODELS", "gemini-flash-lite-latest,gemini-2.5-flash"
+                ).split(",")
+                if m.strip()
+            ],
             stt_provider=e("JARVIS_STT_PROVIDER", "faster_whisper"),
             whisper_model=e("JARVIS_WHISPER_MODEL", "base.en"),
             whisper_device=e("JARVIS_WHISPER_DEVICE", "cpu"),
