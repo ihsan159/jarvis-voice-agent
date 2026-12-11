@@ -47,7 +47,7 @@ class Settings:
     # STT
     stt_provider: str = "faster_whisper"
     whisper_model: str = "base.en"
-    whisper_device: str = "auto"
+    whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
     sample_rate: int = 16000
     # TTS
@@ -75,7 +75,7 @@ class Settings:
             gemini_model=e("JARVIS_GEMINI_MODEL", "gemini-flash-latest"),
             stt_provider=e("JARVIS_STT_PROVIDER", "faster_whisper"),
             whisper_model=e("JARVIS_WHISPER_MODEL", "base.en"),
-            whisper_device=e("JARVIS_WHISPER_DEVICE", "auto"),
+            whisper_device=e("JARVIS_WHISPER_DEVICE", "cpu"),
             whisper_compute_type=e("JARVIS_WHISPER_COMPUTE_TYPE", "int8"),
             sample_rate=_int(e("JARVIS_SAMPLE_RATE"), 16000),
             tts_provider=e("JARVIS_TTS_PROVIDER", "piper"),
