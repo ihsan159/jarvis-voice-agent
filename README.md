@@ -1,121 +1,252 @@
 # JARVIS – personal AI voice agent
 
-A modular voice assistant: **Faster-Whisper** hears you, **Claude** thinks and uses
-tools, **Piper** speaks back. It remembers you (SQLite), reads PDFs (PyMuPDF),
-searches the web, and can open apps or web pages **only after you confirm**.
+![JARVIS: wake word, speech-to-text, LLM agent with tools, text-to-speech](docs/images/banner.png)
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
+JARVIS is a hands-free AI voice assistant for Windows, written in Python. It runs
+quietly in the background, wakes up when you say **"Hey Jarvis"**, understands
+you with a local speech model, thinks with an LLM agent that can call tools, and
+answers out loud with a local neural voice, usually in about 3 seconds.
 
-## Quick start (Windows 11, PowerShell)
+It is built as an AI-engineering portfolio project: voice AI, LLM integration,
+an agent loop with tool calling, persistent memory, document reading and safe
+computer automation, with every engine behind a swappable interface and a
+79-test suite.
 
-Requires Python 3.10–3.13 (64-bit).
+**Contents:** [Features](#features) · [Demo](#demo) · [Architecture](#architecture) ·
+[Tech stack](#tech-stack) · [Installation](#installation) · [Usage](#usage) ·
+[Configuration](#configuration) · [Testing](#testing) · [Roadmap](#roadmap)
+
+---
+
+## Features
+
+**Natural conversation**
+- "Hey Jarvis" wake word ([openWakeWord](https://github.com/dscripka/openWakeWord)), with a no-install fallback that spots "Jarvis" in the transcript
+- Say the question in one breath ("Hey Jarvis, what's the capital of France?") or wait for "Yes?"
+- Voice activity detection with an adaptive noise floor, so no buttons
+- Follow-up questions for a few seconds without repeating the wake word
+- Streams the LLM reply into speech sentence by sentence, so it starts talking early
+- Optional barge-in: talk over JARVIS to interrupt it
+- Always-on background mode that starts with Windows, like Siri
+
+**Brain and tools**
+- Custom agent loop with tool calling (no framework), max-step guard, tool errors fed back to the model
+- Swappable LLM providers: **Google Gemini** (free tier) or **Anthropic Claude**
+- Resilience: retries busy servers, falls back to backup models, recovers from mid-stream failures
+- Claude extras: built-in web search, prompt caching, effort control, refusal fallbacks
+
+**Memory** (SQLite)
+- Remembers facts you tell it ("remember that I prefer metric units") across restarts
+- Searches past conversations; forgets on request
+- Recent context is injected at the start of each session
+
+**Documents** (PyMuPDF)
+- Lists, reads and summarises PDFs in `data/docs/`, in page ranges for long files
+- Finds the pages that mention a phrase
+
+**Computer actions, safely**
+- Opens approved apps (allowlist) and http(s) web pages
+- Every action needs an explicit **spoken "yes"**; unclear or hesitant answers count as no
+- Time, date and system info
+
+**Other front ends**
+- Typing mode (`--text`)
+- FastAPI backend: `/chat`, `/transcribe`, `/speak`, `/memory/facts`
+- Streamlit web chat with a browser mic
+
+## Demo
+
+A real session on a Windows 11 laptop (CPU only, free Gemini model):
+
+```text
+[wake word]
+you>    What is the capital of France?
+jarvis> That would be Paris, sir.                          (3.3 s after I stopped talking)
+you>    And what about Germany?                            (follow-up, no wake word)
+jarvis> The capital of Germany is Berlin, sir.             (3.5 s)
+[wake word]
+you>    Open notepad.
+jarvis> Shall I launch the application 'notepad'? Please say yes or no.
+you>    Yes.
+  [tool] open_application
+jarvis> Right away. I have opened Notepad for you.
+```
+
+Measured on the same laptop:
+
+| Step | Time |
+|---|---|
+| Wake word detected → "Yes?" | 0.1–0.6 s |
+| End of speech detected | ~0.8 s |
+| Speech-to-text (one sentence, CPU) | ~1 s |
+| First words from Gemini (streaming) | ~0.9 s |
+| Question → first spoken word | ~3.3 s |
+
+<!-- Tip: add a 60–90 s screen recording here (docs/images/demo.gif or a YouTube link). -->
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Mic[Microphone] --> VAD[Voice activity detection]
+    VAD --> Wake[Wake word<br/>openWakeWord]
+    Wake --> STT[STTProvider<br/>Faster-Whisper]
+    STT --> Agent[Agent loop]
+    Agent <--> LLM[LLMProvider<br/>Gemini / Claude]
+    Agent <--> Tools[ToolRegistry<br/>memory · PDF · system]
+    Tools --> Confirm{Spoken<br/>yes / no}
+    Tools <--> DB[(SQLite memory)]
+    Agent -- streamed text --> Speaker[Sentence queue]
+    Speaker --> TTS[TTSProvider<br/>Piper] --> Out[Speakers]
+```
+
+```
+jarvis/
+├── config.py                 Settings from .env
+├── app.py                    Composition root: builds the agent and tools
+├── cli.py                    Voice / text / background entry point
+├── background.py             Hidden always-on mode, single instance, log file
+├── agent/loop.py             Agent loop: LLM ↔ tools, confirmations, streaming
+├── providers/                Swappable engines behind interfaces
+│   ├── base.py               STTProvider, LLMProvider, TTSProvider + neutral types
+│   ├── registry.py           name → factory (select engines in .env)
+│   ├── llm_claude.py         Anthropic Claude
+│   ├── llm_gemini.py         Google Gemini (retries, backup models, streaming)
+│   ├── stt_faster_whisper.py
+│   └── tts_piper.py
+├── voice/                    Hands-free conversation
+│   ├── session.py            wake / vad / ptt modes, follow-ups, barge-in, voice yes/no
+│   ├── wake.py               openWakeWord + keyword fallback
+│   └── speaker.py            sentence splitter + background speech queue
+├── audio/                    mic stream, VAD, playback
+├── tools/                    memory, PDF and system tools
+├── memory/store.py           SQLite store
+└── api/server.py             FastAPI backend
+ui/streamlit_app.py           Streamlit front end
+tests/                        pytest suite (fakes for LLM, mic and voice)
+```
+
+Key design decisions:
+- **Providers own the message format.** The agent never builds vendor-specific
+  messages, so adding a model or voice is one class plus one registry line.
+- **Append-only history.** Model replies go back exactly as received, which keeps
+  prompt caching and thinking signatures valid.
+- **Safety gate.** Tools that change the computer can't run without a yes; the API
+  denies them by default.
+- **Latency first.** Local speech in and out, streamed LLM output, and speech that
+  starts after the first sentence.
+
+More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Language | Python 3.10+ |
+| Wake word | openWakeWord ("hey_jarvis" model, ONNX) |
+| Speech-to-text | Faster-Whisper (local, CPU or CUDA) |
+| Brain | Google Gemini (`google-genai`) or Anthropic Claude (`anthropic`) |
+| Agent | Custom Python agent loop with tool calling |
+| Text-to-speech | Piper (local neural voice, `en_GB-alan-medium`) |
+| Audio I/O | sounddevice (PortAudio) |
+| Memory | SQLite |
+| Documents | PyMuPDF |
+| Backend / UI | FastAPI, Streamlit |
+| Config | python-dotenv |
+| Testing | pytest |
+
+## Installation
+
+Requires Windows 11 (macOS/Linux work for text mode and the API), Python 3.10–3.13
+64-bit, a microphone and speakers.
 
 ```powershell
-cd jarvis
+git clone https://github.com/ihsan159/jarvis-voice-agent
+cd jarvis-voice-agent
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 pip install -r requirements.txt
-
-copy .env.example .env               # then put your key in ANTHROPIC_API_KEY
+copy .env.example .env
 python -m piper_tts.download_voices en_GB-alan-medium --download-dir voices
-
-python -m jarvis --text --mute       # 1. check the brain works (typing only)
-python -m jarvis --text              # 2. add the voice
-python -m jarvis                     # 3. hands-free: say "Hey Jarvis, what time is it?"
 ```
 
-**No Anthropic credit yet? Use Gemini for free.** Get a key at
-https://aistudio.google.com/apikey, then in `.env` set `GEMINI_API_KEY=your-key`
-and `JARVIS_LLM_PROVIDER=gemini`. Everything works the same except Claude's web
-search, which is only available with Claude.
+Then pick a brain in `.env`:
 
-Claude credentials: put an API key from https://console.anthropic.com in `.env`
-as `ANTHROPIC_API_KEY`, or sign in with `ant auth login` and leave it blank.
+- **Free:** get a key at https://aistudio.google.com/apikey and set
+  `GEMINI_API_KEY=...` and `JARVIS_LLM_PROVIDER=gemini`.
+- **Claude:** set `ANTHROPIC_API_KEY=...` (from https://console.anthropic.com, needs
+  API credit) and `JARVIS_LLM_PROVIDER=claude`.
 
-The first voice run downloads the Whisper model (`base.en`, ~150 MB) to your
-Hugging Face cache. With an NVIDIA GPU set `JARVIS_WHISPER_DEVICE=cuda` and
-`JARVIS_WHISPER_COMPUTE_TYPE=float16`.
+The first voice run downloads the Whisper model (~150 MB). Speech recognition
+runs on the CPU by default; with an NVIDIA GPU and CUDA 12 installed you can set
+`JARVIS_WHISPER_DEVICE=cuda`.
 
-Or just double-click `start_jarvis.bat` (voice) or `start_jarvis_text.bat` (typing).
+## Usage
 
-### Always on, like Siri
-
-Double-click **`install_autostart.bat`** once. JARVIS then runs hidden in the
-background (no window) and starts by itself every time you sign in to Windows.
-Just say "Hey Jarvis".
-
-| File | What it does |
+| What | How |
 |---|---|
-| `jarvis_background.vbs` | start JARVIS hidden right now |
-| `stop_jarvis.bat` | stop the background JARVIS |
-| `install_autostart.bat` / `uninstall_autostart.bat` | turn start-at-sign-in on / off |
+| Hands-free voice | double-click `start_jarvis.bat`, or `python -m jarvis` |
+| Always listening (no wake word) | `python -m jarvis --mode vad` |
+| Push-to-talk | `python -m jarvis --mode ptt` |
+| Type instead of talk | `start_jarvis_text.bat`, or `python -m jarvis --text` |
+| Interrupt by talking | add `--barge-in` (best with headphones) |
+| Always on, like Siri | double-click `install_autostart.bat` once |
+| Watch the background conversation | `watch_jarvis.bat` (log in `data/jarvis.log`) |
+| Stop the background JARVIS | say "Hey Jarvis, shut down" or run `stop_jarvis.bat` |
+| Don't start with Windows | `uninstall_autostart.bat` |
+| Web UI | `uvicorn jarvis.api.server:app` then `streamlit run ui/streamlit_app.py` |
 
-In the background "Goodbye" just ends the conversation; say "Hey Jarvis, shut down"
-to stop it. Its output goes to `data/jarvis.log`.
+Things to say:
+- "Hey Jarvis, what time is it?" then "And the date?"
+- "Hey Jarvis, remember that my favourite colour is blue."
+- "Hey Jarvis, summarise chapter two of thesis.pdf." (PDFs go in `data/docs/`)
+- "Hey Jarvis, open calculator." → answer "yes"
 
-### Talking to JARVIS
-
-| Mode | Start with | How it works |
-|---|---|---|
-| Wake word (default) | `python -m jarvis` | Say "Hey Jarvis" (or "Jarvis, what time is it?"). After it answers you have a few seconds for a follow-up without the wake word. |
-| Always listening | `python -m jarvis --mode vad` | Every sentence you say is a command. |
-| Push-to-talk | `python -m jarvis --mode ptt` | Enter to talk, Enter to stop. |
-| Interrupt | add `--barge-in` | Talk over JARVIS to stop it. Best with headphones. |
-
-JARVIS starts speaking the first sentence while the rest of the reply is still
-being written. Say "goodbye" to quit.
-
-### Microphone trouble
-
-- `python -m jarvis --list-devices` shows input/output devices.
-- Windows Settings → Privacy & security → Microphone → allow desktop apps.
-- It reacts to background noise: raise `JARVIS_VAD_MIN_RMS` (e.g. 0.02) in `.env`.
-- It cuts you off mid-sentence: raise `JARVIS_SILENCE_MS` (e.g. 1200).
-
-## Web UI
-
-```powershell
-uvicorn jarvis.api.server:app --reload       # terminal 1, http://127.0.0.1:8000/docs
-streamlit run ui/streamlit_app.py            # terminal 2
-```
-
-Computer-control tools are denied over the API until the confirmation flow
-lands (phase 3); use the CLI for those.
-
-## Things to say
-
-- "Remember that I prefer answers in metric units."
-- "What's the latest news about the James Webb telescope?"
-- "Summarise chapter two of thesis.pdf." (put PDFs in `data/docs/`)
-- "Open notepad." → JARVIS asks "Shall I launch notepad?" and you answer yes or no out loud.
+Microphone tips: `python -m jarvis --list-devices` lists devices; allow desktop
+apps under Windows Settings → Privacy & security → Microphone. In a noisy room
+raise `JARVIS_VAD_MIN_RMS` (e.g. 0.03); if it cuts you off, raise `JARVIS_SILENCE_MS`.
 
 ## Configuration
 
-All settings live in `.env` (see `.env.example`). Highlights:
+Everything lives in `.env` (see [.env.example](.env.example) for all options).
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `JARVIS_LLM_PROVIDER` | `claude` | `claude` or `gemini` |
-| `JARVIS_GEMINI_MODEL` | `gemini-flash-latest` | used when provider is `gemini` |
-| `JARVIS_LLM_MODEL` | `claude-opus-5-5` | `claude-sonnet-5-5` is faster and cheaper |
-| `JARVIS_LLM_EFFORT` | `low` | thinking depth: low → max |
-| `JARVIS_LLM_FALLBACKS` | `true` | server-side refusal fallbacks (beta) |
-| `JARVIS_WEB_SEARCH` | `true` | Claude's built-in web search tool |
-| `JARVIS_WHISPER_MODEL` | `base.en` | bigger = more accurate, slower |
+| `JARVIS_GEMINI_MODEL` | `gemini-flash-lite-latest` | main Gemini model; backups in `JARVIS_GEMINI_FALLBACK_MODELS` |
+| `JARVIS_LLM_MODEL` | `claude-opus-5-5` | Claude model (`claude-sonnet-5-5` is faster and cheaper) |
+| `JARVIS_LLM_EFFORT` | `low` | Claude thinking effort |
+| `JARVIS_WEB_SEARCH` | `true` | Claude's web search tool |
+| `JARVIS_LISTEN_MODE` | `wake` | `wake`, `vad` or `ptt` |
+| `JARVIS_WAKE_ENGINE` | `auto` | `openwakeword`, `keyword` or `auto` |
+| `JARVIS_FOLLOWUP_S` | `6` | seconds for a follow-up without the wake word |
+| `JARVIS_BARGE_IN` | `false` | interrupt JARVIS by talking |
+| `JARVIS_WHISPER_MODEL` | `base.en` | bigger is more accurate but slower |
+| `JARVIS_WHISPER_DEVICE` | `cpu` | `cpu` or `cuda` |
 | `JARVIS_PIPER_VOICE` | `voices/en_GB-alan-medium.onnx` | any Piper voice |
 | `JARVIS_APP_ALLOWLIST` | notepad, calculator, explorer, vscode | apps JARVIS may launch |
 
-## Swapping providers
+To add an engine, implement `STTProvider`, `TTSProvider` or `LLMProvider` from
+`jarvis/providers/base.py`, register it in `jarvis/providers/registry.py`, and
+select it with `JARVIS_*_PROVIDER`.
 
-Implement `STTProvider`, `TTSProvider` or `LLMProvider` from
-`jarvis/providers/base.py`, add a factory to the tables in
-`jarvis/providers/registry.py`, and set `JARVIS_*_PROVIDER` in `.env`.
-
-## Tests
+## Testing
 
 ```powershell
 pytest
 ```
 
-The suite uses a scripted fake LLM and fake audio engines, so it needs no API
-key, microphone or model downloads.
+79 tests cover the agent loop, both LLM providers, tools, memory, the API, voice
+activity detection, wake-word handling, the speech queue, spoken confirmations
+and background mode. They use scripted fakes, so no API key, microphone or model
+download is needed.
+
+## Roadmap
+
+| Phase | Scope | Status |
+|---|---|---|
+| 1. Core assistant | voice loop, agent with tools, SQLite memory, PDFs, FastAPI + Streamlit, Gemini/Claude, tests | ✅ done |
+| 2. Natural conversation | wake word, VAD, follow-ups, streamed speech, barge-in, spoken confirmations, always-on mode | ✅ done |
+| 3. Richer actions | web search for Gemini, reminders and alarms, file management in a sandbox folder, calendar and email, confirmation flow over the API | next |
+| 4. Smarter memory | embeddings and vector search over memory and PDFs, automatic fact extraction, conversation summaries | planned |
+| 5. Polish | tray icon and hotkey, settings screen, Silero VAD for noisy rooms, installer, CI on GitHub Actions, demo video | planned |
