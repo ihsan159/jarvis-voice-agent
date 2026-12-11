@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
@@ -73,6 +73,20 @@ class LLMProvider(ABC):
     def generate(
         self, system: str, messages: list[Any], tools: list[ToolSpec]
     ) -> LLMResponse: ...
+
+    def generate_stream(
+        self,
+        system: str,
+        messages: list[Any],
+        tools: list[ToolSpec],
+        on_text: Callable[[str], None],
+    ) -> LLMResponse:
+        """Like generate(), but calls ``on_text`` with reply text as it arrives.
+        Providers without streaming fall back to one call with the full text."""
+        resp = self.generate(system, messages, tools)
+        if resp.text and resp.stop_reason != "refusal":
+            on_text(resp.text)
+        return resp
 
     @abstractmethod
     def user_message(self, text: str) -> Any: ...

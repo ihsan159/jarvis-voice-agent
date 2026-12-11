@@ -65,7 +65,9 @@ class Agent:
             self.conversation_id = memory.new_conversation()
 
     # ------------------------------------------------------------ public
-    def chat(self, user_text: str) -> AgentReply:
+    def chat(self, user_text: str, on_text: Callable[[str], None] | None = None) -> AgentReply:
+        """Run one user turn. With ``on_text``, reply text is streamed to it as it is
+        generated (used to start speaking before the reply is complete)."""
         user_text = user_text.strip()
         if not user_text:
             return AgentReply(text="", stop_reason="empty")
@@ -77,10 +79,18 @@ class Agent:
         reply_text = ""
         stop_reason = "max_steps"
         for _ in range(self.max_steps):
-            resp = self.llm.generate(self.system_prompt, self.history, self.tools.specs())
+            if on_text is None:
+                resp = self.llm.generate(self.system_prompt, self.history, self.tools.specs())
+            else:
+                resp = self.llm.generate_stream(
+                    self.system_prompt, self.history, self.tools.specs(), on_text
+                )
+                on_text("\n\n")  # sentence boundary between steps
             if resp.text:
                 reply_text = resp.text
             if resp.stop_reason == "refusal" or resp.native_message is None:
+                if on_text is not None and resp.text:
+                    on_text(resp.text)
                 self.history.append(self.llm.assistant_text_message(resp.text))
                 stop_reason = resp.stop_reason
                 break
@@ -94,7 +104,10 @@ class Agent:
             stop_reason = resp.stop_reason
             break
         else:
-            reply_text = reply_text or "I'm afraid that took too many steps. Could you narrow it down?"
+            if not reply_text:
+                reply_text = "I'm afraid that took too many steps. Could you narrow it down?"
+                if on_text is not None:
+                    on_text(reply_text)
             self.history.append(self.llm.assistant_text_message(reply_text))
 
         if self.memory is not None and self.conversation_id is not None:

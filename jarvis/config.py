@@ -22,6 +22,13 @@ def _int(value: str | None, default: int) -> int:
         return default
 
 
+def _float(value: str | None, default: float) -> float:
+    try:
+        return float(value) if value not in (None, "") else default
+    except ValueError:
+        return default
+
+
 def parse_allowlist(raw: str) -> dict[str, str]:
     """Parse ``name=command;name2=command2`` into a dict (names lower-cased)."""
     apps: dict[str, str] = {}
@@ -43,9 +50,9 @@ class Settings:
     llm_max_tokens: int = 4096
     llm_fallbacks: bool = True
     web_search: bool = True
-    gemini_model: str = "gemini-flash-latest"
+    gemini_model: str = "gemini-flash-lite-latest"
     gemini_fallback_models: list[str] = field(
-        default_factory=lambda: ["gemini-flash-lite-latest", "gemini-2.5-flash"]
+        default_factory=lambda: ["gemini-flash-latest", "gemini-2.5-flash"]
     )
     # STT
     stt_provider: str = "faster_whisper"
@@ -56,6 +63,19 @@ class Settings:
     # TTS
     tts_provider: str = "piper"
     piper_voice: Path = Path("voices/en_GB-alan-medium.onnx")
+    # Phase 2: hands-free conversation
+    listen_mode: str = "wake"  # wake | vad | ptt
+    wake_engine: str = "auto"  # auto | openwakeword | keyword
+    wake_word: str = "jarvis"
+    oww_model: str = "hey_jarvis"
+    wake_threshold: float = 0.5
+    vad_factor: float = 3.0
+    vad_min_rms: float = 0.01
+    silence_ms: int = 800
+    followup_s: float = 6.0
+    barge_in: bool = False
+    barge_in_min_rms: float = 0.06
+    stream_speech: bool = True
     # Memory / data
     db_path: Path = Path("data/jarvis.db")
     history_turns: int = 10
@@ -75,11 +95,11 @@ class Settings:
             llm_max_tokens=_int(e("JARVIS_LLM_MAX_TOKENS"), 4096),
             llm_fallbacks=_bool(e("JARVIS_LLM_FALLBACKS"), True),
             web_search=_bool(e("JARVIS_WEB_SEARCH"), True),
-            gemini_model=e("JARVIS_GEMINI_MODEL", "gemini-flash-latest"),
+            gemini_model=e("JARVIS_GEMINI_MODEL", "gemini-flash-lite-latest"),
             gemini_fallback_models=[
                 m.strip()
                 for m in e(
-                    "JARVIS_GEMINI_FALLBACK_MODELS", "gemini-flash-lite-latest,gemini-2.5-flash"
+                    "JARVIS_GEMINI_FALLBACK_MODELS", "gemini-flash-latest,gemini-2.5-flash"
                 ).split(",")
                 if m.strip()
             ],
@@ -90,6 +110,18 @@ class Settings:
             sample_rate=_int(e("JARVIS_SAMPLE_RATE"), 16000),
             tts_provider=e("JARVIS_TTS_PROVIDER", "piper"),
             piper_voice=Path(e("JARVIS_PIPER_VOICE", "voices/en_GB-alan-medium.onnx")),
+            listen_mode=e("JARVIS_LISTEN_MODE", "wake"),
+            wake_engine=e("JARVIS_WAKE_ENGINE", "auto"),
+            wake_word=e("JARVIS_WAKE_WORD", "jarvis"),
+            oww_model=e("JARVIS_OWW_MODEL", "hey_jarvis"),
+            wake_threshold=_float(e("JARVIS_WAKE_THRESHOLD"), 0.5),
+            vad_factor=_float(e("JARVIS_VAD_FACTOR"), 3.0),
+            vad_min_rms=_float(e("JARVIS_VAD_MIN_RMS"), 0.01),
+            silence_ms=_int(e("JARVIS_SILENCE_MS"), 800),
+            followup_s=_float(e("JARVIS_FOLLOWUP_S"), 6.0),
+            barge_in=_bool(e("JARVIS_BARGE_IN"), False),
+            barge_in_min_rms=_float(e("JARVIS_BARGE_IN_MIN_RMS"), 0.06),
+            stream_speech=_bool(e("JARVIS_STREAM_SPEECH"), True),
             db_path=Path(e("JARVIS_DB_PATH", "data/jarvis.db")),
             history_turns=_int(e("JARVIS_HISTORY_TURNS"), 10),
             docs_dir=Path(e("JARVIS_DOCS_DIR", "data/docs")),

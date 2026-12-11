@@ -21,7 +21,7 @@ python -m piper_tts.download_voices en_GB-alan-medium --download-dir voices
 
 python -m jarvis --text --mute       # 1. check the brain works (typing only)
 python -m jarvis --text              # 2. add the voice
-python -m jarvis                     # 3. full voice: Enter to talk, Enter to stop
+python -m jarvis                     # 3. hands-free: say "Hey Jarvis, what time is it?"
 ```
 
 **No Anthropic credit yet? Use Gemini for free.** Get a key at
@@ -36,10 +36,26 @@ The first voice run downloads the Whisper model (`base.en`, ~150 MB) to your
 Hugging Face cache. With an NVIDIA GPU set `JARVIS_WHISPER_DEVICE=cuda` and
 `JARVIS_WHISPER_COMPUTE_TYPE=float16`.
 
+Or just double-click `start_jarvis.bat` (voice) or `start_jarvis_text.bat` (typing).
+
+### Talking to JARVIS
+
+| Mode | Start with | How it works |
+|---|---|---|
+| Wake word (default) | `python -m jarvis` | Say "Hey Jarvis" (or "Jarvis, what time is it?"). After it answers you have a few seconds for a follow-up without the wake word. |
+| Always listening | `python -m jarvis --mode vad` | Every sentence you say is a command. |
+| Push-to-talk | `python -m jarvis --mode ptt` | Enter to talk, Enter to stop. |
+| Interrupt | add `--barge-in` | Talk over JARVIS to stop it. Best with headphones. |
+
+JARVIS starts speaking the first sentence while the rest of the reply is still
+being written. Say "goodbye" to quit.
+
 ### Microphone trouble
 
 - `python -m jarvis --list-devices` shows input/output devices.
 - Windows Settings → Privacy & security → Microphone → allow desktop apps.
+- It reacts to background noise: raise `JARVIS_VAD_MIN_RMS` (e.g. 0.02) in `.env`.
+- It cuts you off mid-sentence: raise `JARVIS_SILENCE_MS` (e.g. 1200).
 
 ## Web UI
 

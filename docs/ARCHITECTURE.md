@@ -35,7 +35,11 @@ Front ends share the same core:
 | `jarvis/agent/loop.py` | the agent loop: call LLM, run tools, feed results back, stop on final answer / refusal / step limit |
 | `jarvis/tools/` | `Tool` + `ToolRegistry`; memory, PDF (PyMuPDF) and system tools |
 | `jarvis/memory/store.py` | SQLite: conversations, messages, facts |
-| `jarvis/audio/io.py` | `sounddevice` mic capture and playback |
+| `jarvis/audio/io.py` | `sounddevice` push-to-talk capture and playback |
+| `jarvis/audio/mic.py`, `jarvis/audio/vad.py` | continuous mic frames; voice activity detection and utterance segmentation |
+| `jarvis/voice/wake.py` | wake-word engines (openWakeWord frame detector, keyword fallback) |
+| `jarvis/voice/speaker.py` | sentence splitter + background TTS/playback queue with stop (barge-in) |
+| `jarvis/voice/session.py` | the hands-free conversation loop (wake / vad / ptt modes) |
 
 ## Key design decisions
 
@@ -60,8 +64,8 @@ Front ends share the same core:
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1. MVP | push-to-talk → Faster-Whisper → Claude → Piper; agent loop with tools; SQLite memory; PDF tools; web search; confirmed app/URL launch; FastAPI + Streamlit; pytest | **done** |
-| 2. Natural conversation | wake word ("Jarvis") with openWakeWord, voice activity detection instead of push-to-talk, streaming Claude output into sentence-by-sentence TTS for lower latency, barge-in (stop speaking when you talk) | next |
+| 1. MVP | push-to-talk → Faster-Whisper → Claude → Piper; agent loop with tools; SQLite memory; PDF tools; web search; confirmed app/URL launch; FastAPI + Streamlit; Gemini as a free alternative brain; pytest | **done** |
+| 2. Natural conversation | "Hey Jarvis" wake word (openWakeWord, falls back to spotting "Jarvis" in transcripts), energy-based voice activity detection with an adaptive noise floor, follow-up window without the wake word, streaming LLM output into sentence-by-sentence TTS, optional barge-in | **done** |
 | 3. Safer, richer actions | confirmation flow over the API (pending-action IDs + `/confirm`), file management in a sandbox folder, calendar/email via MCP connectors, clipboard, screenshots + vision | |
 | 4. Smarter memory & docs | embeddings + vector search over memory and PDFs (sqlite-vec), automatic fact extraction, conversation summaries | |
 | 5. Polish | system tray app, hotkey push-to-talk, settings UI, structured logging/tracing, Docker image for the API, GitHub Actions CI | |

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 import anthropic
 
@@ -80,6 +80,21 @@ class ClaudeProvider(LLMProvider):
     def generate(self, system: str, messages: list[Any], tools: list[ToolSpec]) -> LLMResponse:
         response = self.client.beta.messages.create(**self.build_request(system, messages, tools))
         return self.parse_response(response)
+
+    def generate_stream(
+        self,
+        system: str,
+        messages: list[Any],
+        tools: list[ToolSpec],
+        on_text: Callable[[str], None],
+    ) -> LLMResponse:
+        request = self.build_request(system, messages, tools)
+        with self.client.beta.messages.stream(**request) as stream:
+            for event in stream:
+                if event.type == "content_block_delta" and getattr(event.delta, "type", "") == "text_delta":
+                    on_text(event.delta.text)
+            final = stream.get_final_message()
+        return self.parse_response(final)
 
     @staticmethod
     def parse_response(response: Any) -> LLMResponse:
