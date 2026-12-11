@@ -8,3 +8,5 @@ data/docs/
 voices/*.onnx
 voices/*.onnx.json
 *.wav
+data/jarvis.pid
+data/jarvis.log

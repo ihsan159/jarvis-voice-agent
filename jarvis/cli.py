@@ -82,8 +82,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--barge-in", action="store_true", help="let your voice interrupt JARVIS")
     parser.add_argument("--list-devices", action="store_true", help="list audio devices and exit")
     parser.add_argument("--env", default=".env", help="path to .env file")
+    parser.add_argument("--background", action="store_true",
+                        help="run hidden (no window): output goes to data/jarvis.log, one copy at a time")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
+
+    if args.background:
+        from jarvis.background import enter_background
+
+        if not enter_background():
+            return 0  # another JARVIS is already running
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING)
 
     if args.list_devices:
@@ -96,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     speaker = None if args.mute else make_speaker(settings)
     agent = build_agent(settings, confirm=console_confirm(speaker))
 
-    if args.text:
+    if args.text and not args.background:
         text_loop(agent, speaker, settings.stream_speech)
         return 0
     if speaker is None:
@@ -107,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
     from jarvis.voice.session import VoiceOptions, VoiceSession
 
     mode = args.mode or settings.listen_mode
+    if args.background and mode == "ptt":
+        mode = "wake"  # no keyboard in the background
     print(f"Loading speech recognition ({settings.whisper_model})...", flush=True)
     stt = create_stt(settings)
     options = VoiceOptions(
@@ -120,6 +130,7 @@ def main(argv: list[str] | None = None) -> int:
         barge_in=args.barge_in or settings.barge_in,
         barge_in_min_rms=settings.barge_in_min_rms,
         stream_speech=settings.stream_speech,
+        always_on=args.background,
     )
 
     if mode == "ptt":

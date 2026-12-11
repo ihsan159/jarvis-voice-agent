@@ -41,6 +41,8 @@ def parse_yes_no(text: str) -> bool | None:
 
 
 EXIT_PHRASES = {"exit", "quit", "goodbye", "goodbye jarvis", "stop listening", "go to sleep"}
+# In always-on (background) mode "goodbye" just ends the conversation; these quit.
+SHUTDOWN_PHRASES = {"shut down", "shutdown", "shut down jarvis", "turn off", "turn yourself off", "quit jarvis"}
 
 
 @dataclass
@@ -60,6 +62,7 @@ class VoiceOptions:
     barge_in_min_rms: float = 0.06
     barge_in_ms: int = 300
     stream_speech: bool = True
+    always_on: bool = False  # background mode: keep listening after "goodbye"
 
 
 class VoiceSession:
@@ -103,10 +106,16 @@ class VoiceSession:
             if not text:
                 continue
             self.out(f"you> {text}")
-            if text.strip().lower().rstrip(".!") in EXIT_PHRASES:
-                self.speaker.say("Goodbye.")
+            phrase = text.strip().lower().rstrip(".!")
+            if phrase in SHUTDOWN_PHRASES or (phrase in EXIT_PHRASES and not self.opt.always_on):
+                self.speaker.say("Shutting down. Goodbye." if self.opt.always_on else "Goodbye.")
                 self._wait_speaking()
                 break
+            if phrase in EXIT_PHRASES:  # always-on: end the conversation, keep listening
+                self.in_followup = False
+                self.speaker.say("Goodbye. Just say Hey Jarvis when you need me.")
+                self._wait_speaking()
+                continue
             self.respond(text)
 
     def _hint(self) -> str:

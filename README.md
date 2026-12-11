@@ -38,6 +38,21 @@ Hugging Face cache. With an NVIDIA GPU set `JARVIS_WHISPER_DEVICE=cuda` and
 
 Or just double-click `start_jarvis.bat` (voice) or `start_jarvis_text.bat` (typing).
 
+### Always on, like Siri
+
+Double-click **`install_autostart.bat`** once. JARVIS then runs hidden in the
+background (no window) and starts by itself every time you sign in to Windows.
+Just say "Hey Jarvis".
+
+| File | What it does |
+|---|---|
+| `jarvis_background.vbs` | start JARVIS hidden right now |
+| `stop_jarvis.bat` | stop the background JARVIS |
+| `install_autostart.bat` / `uninstall_autostart.bat` | turn start-at-sign-in on / off |
+
+In the background "Goodbye" just ends the conversation; say "Hey Jarvis, shut down"
+to stop it. Its output goes to `data/jarvis.log`.
+
 ### Talking to JARVIS
 
 | Mode | Start with | How it works |

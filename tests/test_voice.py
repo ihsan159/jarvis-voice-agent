@@ -320,3 +320,11 @@ def test_voice_confirm_no_and_unclear():
     s.running = True
     assert s.voice_confirm("launch notepad") is False
     assert any("yes or a no" in t for t in tts.texts)
+
+
+def test_always_on_goodbye_keeps_listening_until_shutdown():
+    s, tts, _ = session(["what time is it", "goodbye", "shut down"], UTTER * 3, mode="vad", always_on=True)
+    s.run(greeting=None)
+    s.speaker.wait(1)
+    assert any("Hey Jarvis when you need me" in t for t in tts.texts)
+    assert tts.texts[-1].startswith("Shutting down") or "Goodbye" in tts.texts[-1]
