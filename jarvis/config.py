@@ -43,6 +43,7 @@ class Settings:
     llm_max_tokens: int = 4096
     llm_fallbacks: bool = True
     web_search: bool = True
+    gemini_model: str = "gemini-flash-latest"
     # STT
     stt_provider: str = "faster_whisper"
     whisper_model: str = "base.en"
@@ -71,6 +72,7 @@ class Settings:
             llm_max_tokens=_int(e("JARVIS_LLM_MAX_TOKENS"), 4096),
             llm_fallbacks=_bool(e("JARVIS_LLM_FALLBACKS"), True),
             web_search=_bool(e("JARVIS_WEB_SEARCH"), True),
+            gemini_model=e("JARVIS_GEMINI_MODEL", "gemini-flash-latest"),
             stt_provider=e("JARVIS_STT_PROVIDER", "faster_whisper"),
             whisper_model=e("JARVIS_WHISPER_MODEL", "base.en"),
             whisper_device=e("JARVIS_WHISPER_DEVICE", "auto"),

@@ -1,0 +1,106 @@
+"""Google Gemini implementation of LLMProvider (google-genai SDK).
+Useful as a free-tier alternative brain: get a key at https://aistudio.google.com/apikey."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from jarvis.providers.base import LLMProvider, LLMResponse, ToolCall, ToolResult, ToolSpec
+
+BLOCKED_TEXT = "I'm sorry, but I can't help with that one."
+
+
+class GeminiProvider(LLMProvider):
+    def __init__(
+        self,
+        model: str = "gemini-flash-latest",
+        api_key: str | None = None,
+        max_tokens: int = 4096,
+        client: Any | None = None,
+    ) -> None:
+        from google.genai import types
+
+        self.types = types
+        if client is None:
+            from google import genai
+
+            # Reads GEMINI_API_KEY / GOOGLE_API_KEY from the environment when api_key is None.
+            client = genai.Client(api_key=api_key) if api_key else genai.Client()
+        self.client = client
+        self.model = model
+        self.max_tokens = max_tokens
+        self._call_names: dict[str, str] = {}  # Gemini function responses need the tool name
+        self._counter = 0
+
+    # ------------------------------------------------------------ message helpers
+    def user_message(self, text: str):
+        return self.types.Content(role="user", parts=[self.types.Part.from_text(text=text)])
+
+    def assistant_text_message(self, text: str):
+        return self.types.Content(role="model", parts=[self.types.Part.from_text(text=text or "...")])
+
+    def tool_results_message(self, results: list[ToolResult]):
+        parts = [
+            self.types.Part.from_function_response(
+                name=self._call_names.get(r.tool_call_id, "unknown"),
+                id=r.tool_call_id,
+                response={"error": r.content} if r.is_error else {"result": r.content},
+            )
+            for r in results
+        ]
+        return self.types.Content(role="user", parts=parts)
+
+    # ------------------------------------------------------------ request
+    def build_config(self, system: str, tools: list[ToolSpec]):
+        t = self.types
+        kwargs: dict[str, Any] = {
+            "system_instruction": system,
+            "max_output_tokens": self.max_tokens,
+            # JARVIS runs its own tool loop (with confirmations), so Gemini must not auto-call.
+            "automatic_function_calling": t.AutomaticFunctionCallingConfig(disable=True),
+        }
+        if tools:
+            kwargs["tools"] = [
+                t.Tool(
+                    function_declarations=[
+                        t.FunctionDeclaration(
+                            name=s.name, description=s.description, parameters_json_schema=s.input_schema
+                        )
+                        for s in tools
+                    ]
+                )
+            ]
+        return t.GenerateContentConfig(**kwargs)
+
+    def generate(self, system: str, messages: list[Any], tools: list[ToolSpec]) -> LLMResponse:
+        resp = self.client.models.generate_content(
+            model=self.model, contents=messages, config=self.build_config(system, tools)
+        )
+        return self.parse_response(resp)
+
+    def parse_response(self, resp: Any) -> LLMResponse:
+        candidates = getattr(resp, "candidates", None) or []
+        if not candidates or candidates[0].content is None or not candidates[0].content.parts:
+            return LLMResponse(text=BLOCKED_TEXT, stop_reason="refusal", native_message=None)
+        content = candidates[0].content
+        texts: list[str] = []
+        calls: list[ToolCall] = []
+        for part in content.parts:
+            if getattr(part, "function_call", None):
+                fc = part.function_call
+                self._counter += 1
+                call_id = fc.id or f"gemini_call_{self._counter}"
+                self._call_names[call_id] = fc.name
+                calls.append(ToolCall(id=call_id, name=fc.name, input=dict(fc.args or {})))
+            elif getattr(part, "text", None) and not getattr(part, "thought", False):
+                texts.append(part.text)
+        finish = str(getattr(candidates[0], "finish_reason", "") or "")
+        if calls:
+            stop = "tool_use"
+        elif "MAX_TOKENS" in finish:
+            stop = "max_tokens"
+        else:
+            stop = "end_turn"
+        # The model's Content (including thought signatures) goes back unchanged.
+        return LLMResponse(text="".join(texts).strip(), tool_calls=calls, stop_reason=stop,
+                           native_message=content)

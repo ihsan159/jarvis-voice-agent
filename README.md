@@ -24,6 +24,11 @@ python -m jarvis --text              # 2. add the voice
 python -m jarvis                     # 3. full voice: Enter to talk, Enter to stop
 ```
 
+**No Anthropic credit yet? Use Gemini for free.** Get a key at
+https://aistudio.google.com/apikey, then in `.env` set `GEMINI_API_KEY=your-key`
+and `JARVIS_LLM_PROVIDER=gemini`. Everything works the same except Claude's web
+search, which is only available with Claude.
+
 Claude credentials: put an API key from https://console.anthropic.com in `.env`
 as `ANTHROPIC_API_KEY`, or sign in with `ant auth login` and leave it blank.
 
@@ -59,6 +64,8 @@ All settings live in `.env` (see `.env.example`). Highlights:
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `JARVIS_LLM_PROVIDER` | `claude` | `claude` or `gemini` |
+| `JARVIS_GEMINI_MODEL` | `gemini-flash-latest` | used when provider is `gemini` |
 | `JARVIS_LLM_MODEL` | `claude-opus-5-5` | `claude-sonnet-5-5` is faster and cheaper |
 | `JARVIS_LLM_EFFORT` | `low` | thinking depth: low → max |
 | `JARVIS_LLM_FALLBACKS` | `true` | server-side refusal fallbacks (beta) |

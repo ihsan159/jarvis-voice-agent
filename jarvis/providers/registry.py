@@ -21,6 +21,12 @@ def _claude(s: Settings) -> LLMProvider:
     )
 
 
+def _gemini(s: Settings) -> LLMProvider:
+    from jarvis.providers.llm_gemini import GeminiProvider
+
+    return GeminiProvider(model=s.gemini_model, max_tokens=s.llm_max_tokens)
+
+
 def _faster_whisper(s: Settings) -> STTProvider:
     from jarvis.providers.stt_faster_whisper import FasterWhisperSTT
 
@@ -33,7 +39,7 @@ def _piper(s: Settings) -> TTSProvider:
     return PiperTTS(s.piper_voice)
 
 
-LLM_PROVIDERS: dict[str, Callable[[Settings], LLMProvider]] = {"claude": _claude}
+LLM_PROVIDERS: dict[str, Callable[[Settings], LLMProvider]] = {"claude": _claude, "gemini": _gemini}
 STT_PROVIDERS: dict[str, Callable[[Settings], STTProvider]] = {"faster_whisper": _faster_whisper}
 TTS_PROVIDERS: dict[str, Callable[[Settings], TTSProvider]] = {"piper": _piper}
 
